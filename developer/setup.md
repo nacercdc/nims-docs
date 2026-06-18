@@ -273,24 +273,82 @@ Blocked features are controlled via environment variables. Set to `True` in `.en
 
 ---
 
-## 9. Git Workflow
+## 9. Git Workflow (Gitflow)
+
+Three separate repositories follow the Gitflow branching model:
+
+| Repo | Purpose |
+|------|---------|
+| `nims-backend` | Django + DRF backend |
+| `nims-mobile` | React Native mobile app |
+| `nims-docs` | Architecture and sprint documentation |
+
+### Branch structure
 
 ```
-main         ← production releases (protected, requires PR + CI pass)
-develop      ← integration branch (protected, requires PR + CI pass)
-feature/S-XX ← sprint feature branches
-hotfix/XXX   ← production hotfixes
+main        ← production releases only (protected, requires PR + CI + approval)
+develop     ← sprint integration (protected, requires PR + CI pass)
+feature/S-NN-<scope>  ← sprint/feature work (branched from develop)
+release/X.Y.Z         ← release stabilisation (branched from develop → main + develop)
+hotfix/XXX            ← production fixes (branched from main → main + develop)
 ```
+
+### Sprint workflow
+
+```bash
+# 1. Start a sprint branch from develop
+git checkout develop && git pull origin develop
+git checkout -b feature/S-02-forms
+
+# 2. Commit incrementally
+git add apps/forms/
+git commit -m "feat(S-02): implement FormDefinition model (BC-003)"
+
+# 3. Push and open PR targeting develop
+git push origin feature/S-02-forms
+# → open PR: feature/S-02-forms → develop  (squash merge)
+
+# 4. At sprint end, cut a release branch
+git checkout develop && git pull
+git checkout -b release/0.2.0
+# stabilise, bump version, update CHANGELOG
+git checkout main  && git merge --no-ff release/0.2.0 && git tag v0.2.0
+git checkout develop && git merge --no-ff release/0.2.0
+git branch -d release/0.2.0
+```
+
+### Hotfix workflow
+
+```bash
+git checkout main && git pull
+git checkout -b hotfix/fix-token-expiry
+# fix, test, commit
+git checkout main    && git merge --no-ff hotfix/fix-token-expiry && git tag v0.1.1
+git checkout develop && git merge --no-ff hotfix/fix-token-expiry
+git branch -d hotfix/fix-token-expiry
+```
+
+### CI/CD mapping
+
+| Branch | PR validation | Docker build | Deploy |
+|--------|--------------|-------------|--------|
+| `feature/*` | ✅ on PR open/sync | ❌ | ❌ |
+| `develop` | ✅ on PR to develop | ✅ on push | → **staging** (auto) |
+| `main` | ✅ on PR to main | ✅ on push | → **production** (requires approval) |
 
 ### Commit convention
 
 ```
-type(scope): description
+type(scope): short description
 
-feat(signals): add signal ingestion service
-fix(triage): correct SLA calculation
-test(users): add permission tests for role changes
-docs(developer): update setup guide for S-00
+Types: feat, fix, test, docs, chore, refactor, perf, ci, revert
+Scope: sprint tag or app name
+
+feat(S-02): implement FormDefinition model (BC-003)
+fix(users): correct token expiry validation
+test(S-02): add form versioning tests
+docs(S-02): Sprint S-02 technical record
+chore(ci): add production deploy job to build-scan.yml
 ```
 
 ### PR requirements
@@ -298,6 +356,8 @@ docs(developer): update setup guide for S-00
 - CI must be green (lint, tests ≥80% coverage, OpenAPI schema valid, Trivy clean)
 - At least 1 reviewer approval
 - No unresolved review comments
+- Feature → develop: squash merge
+- Release/hotfix → main: merge commit, tag with `vX.Y.Z`
 
 ---
 
